@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from docx import Document
@@ -498,27 +499,29 @@ def extrair_dados_pdf(caminho_pdf: Path) -> dict:
       return extrair_dados_pdf_produto(caminho_pdf, txt_extraido)
   
 
+def _dec(val) -> Decimal:
+  """Converte para Decimal a partir da representação em string (evita ruído de float)."""
+  return Decimal(str(val))
+
+
+def _arred(val: Decimal) -> Decimal:
+  """Arredonda para centavos no padrão comercial (0,005 -> 0,01)."""
+  return val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def reajustar_valores(itens: list, percentual: float) -> tuple[list, float]:
-  """Aplica margem com reajuste no último item para arredondamento exato."""
-  total_alvo = round(sum(i["vlr_total"] for i in itens) * (1 + percentual), 2)
-  novos_itens, soma = [], 0.0
+  """Aplica a margem garantindo que a proposta feche: em cada linha
+  unitário × quantidade = total, e o total da proposta = soma das linhas."""
+  fator = 1 + _dec(percentual)
+  novos_itens, soma = [], Decimal("0")
 
   for i in itens:
-    unit = round(i["vlr_unit"] * (1 + percentual), 2)
-    total = round(unit * i["qtd"], 2)
-    novos_itens.append({**i, "vlr_unit": unit, "vlr_total": total})
+    unit = _arred(_dec(i["vlr_unit"]) * fator)
+    total = _arred(unit * _dec(i["qtd"]))
+    novos_itens.append({**i, "vlr_unit": float(unit), "vlr_total": float(total)})
     soma += total
 
-  if novos_itens and (dif := round(total_alvo - soma, 2)) != 0:
-    novos_itens[-1]["vlr_total"] = round(
-        novos_itens[-1]["vlr_total"] + dif, 2
-    )
-    if novos_itens[-1]["qtd"] > 0:
-      novos_itens[-1]["vlr_unit"] = round(
-          novos_itens[-1]["vlr_total"] / novos_itens[-1]["qtd"], 2
-      )
-
-  return novos_itens, total_alvo
+  return novos_itens, float(soma)
 
 
 # --- Manipulação de Word ---

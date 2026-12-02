@@ -2,3 +2,4 @@ notas_entrada
 propostas_saida
 venv
 .venv
+__pycache__

@@ -96,6 +96,47 @@ def retroceder_dias_uteis(data_ref: datetime, dias: int = 3) -> datetime:
 # --- Processamento de PDF ---
 
 
+def limpar_descricao_servico(descricao: str) -> str:
+  """Remove da descrição do serviço o que é específico da nota e não deve
+  ir para a proposta: valores, cálculo qtd x unitário, duração e o local
+  de execução (residência inclusiva / unidade).
+
+  Ex.: '... da equipe com duração de 2 dias. 01 x 12.000,00 = 12.000,00'
+       -> '... da equipe'
+       '... DE ESGOTO NA RESIDENCIA INCLUSIVA I NO VALOR DE R$ 1.860,00'
+       -> '... DE ESGOTO'
+  """
+  flags = re.IGNORECASE
+  texto = re.sub(r"\s+", " ", descricao or "").strip()
+
+  # Valores: "NO VALOR DE R$ 1.860,00", "NO VALOR VALOR DE R$ ...", "R$ 682,80"
+  texto = re.sub(r"\s*\bNO\s+VALOR(?:\s+VALOR)?(?:\s+DE)?\s*R\$\s*[\d.,]*\d", "", texto, flags=flags)
+  texto = re.sub(r"\s*R\$\s*[\d.,]*\d", "", texto)
+  # Cálculo "01 x 12.000,00 = 12.000,00"
+  texto = re.sub(r"\s*\b\d+\s*[xX]\s*[\d.,]*\d\s*=\s*[\d.,]*\d", "", texto)
+  # Duração: "com duração de 2 dias"
+  texto = re.sub(
+      r"\s*,?\s*\bcom\s+dura[çc][ãa]o\s+de\s+\d+\s*(?:dias?|horas?|meses|m[êe]s|semanas?)\b",
+      "",
+      texto,
+      flags=flags,
+  )
+  # Local: "NA UNIDADE DE RESIDÊNCIA INCLUSIVA II", "DA RESIDENCIA INCLUSIVA V"
+  texto = re.sub(
+      r"\s*\b(?:NA|NO|DA|DO|EM)\s+(?:UNIDADE\s+(?:DE\s+|DA\s+)?)?RESID[ÊE]NCIA\s+INCLUSIVA\s+[IVX]+\b",
+      "",
+      texto,
+      flags=flags,
+  )
+  # Local no fim: "DA UNIDADE DE MORRINHOS", "da unidade de São Luiz do Curu"
+  texto = re.sub(r"\s*\b(?:NA|DA|EM)\s+UNIDADE\s+DE\s+[^,.;]+$", "", texto, flags=flags)
+
+  texto = re.sub(r"\s+([,.;])", r"\1", texto)
+  texto = re.sub(r"\s+", " ", texto)
+  return texto.strip(" ,.;-")
+
+
+
 def extrair_dados_pdf_produto(caminho_pdf: Path, txt_extraido: str) -> dict:
   """Lógica original para notas fiscais de produtos (NF-e)."""
   dados = {
@@ -319,8 +360,7 @@ def extrair_dados_pdf_servico(txt_extraido: str) -> dict:
   else:
       descricao_limpa = descricao_bruta
 
-  # CORREÇÃO 1: Remove textos dinâmicos como "NO VALOR DE R$ 682,80" da descrição
-  descricao_limpa = re.sub(r"\s*NO VALOR DE R\$\s*[\d.,]+", "", descricao_limpa, flags=re.IGNORECASE).strip()
+  descricao_limpa = limpar_descricao_servico(descricao_limpa)
 
   # 5. Nome do Cliente (Tomador)
   if m := re.search(r"DADOS DO TOMADOR DE SERVIÇOS[^\n]*\n([^\n]+)\n", txt_extraido):
@@ -427,11 +467,7 @@ def extrair_dados_pdf_danfse(txt_extraido: str) -> dict:
       txt_extraido,
       re.DOTALL | flags,
   ):
-      descricao_bruta = re.sub(r"\s+", " ", m.group(1).replace("\n", " ")).strip()
-      # Remove textos dinâmicos como "NO VALOR DE R$ 2.098,00" da descrição
-      descricao_bruta = re.sub(
-          r"\s*NO VALOR(?:\s+DE)?\s*R\$\s*[\d.,]+", "", descricao_bruta, flags=re.IGNORECASE
-      ).strip()
+      descricao_bruta = limpar_descricao_servico(m.group(1))
       if descricao_bruta:
           descricao_limpa = descricao_bruta
 

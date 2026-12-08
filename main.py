@@ -136,6 +136,20 @@ def limpar_descricao_servico(descricao: str) -> str:
   return texto.strip(" ,.;-")
 
 
+def separar_obs(descricao: str) -> tuple[str, str]:
+  """Separa o 'OBS: ...' da descrição do serviço, para que ele vá para a
+  linha do cliente (como nas NF-e de produto) e não para o item da tabela.
+
+  Ex.: 'SERVIÇO DE PINTURA ... - OBS: CRECHE CANTINHO FELIZ II.'
+       -> ('SERVIÇO DE PINTURA ...', 'CRECHE CANTINHO FELIZ II')
+  """
+  partes = re.split(r"\bOBS\s*:", descricao or "", maxsplit=1, flags=re.IGNORECASE)
+  if len(partes) < 2:
+    return descricao or "", ""
+  obs = re.sub(r"\s+", " ", partes[1]).strip(" ,.;-")
+  return partes[0].strip(" ,.;-"), obs
+
+
 
 def extrair_dados_pdf_produto(caminho_pdf: Path, txt_extraido: str) -> dict:
   """Lógica original para notas fiscais de produtos (NF-e)."""
@@ -353,13 +367,7 @@ def extrair_dados_pdf_servico(txt_extraido: str) -> dict:
       if m := re.search(r"DISCRIMINAÇÃO DOS SERVIÇOS(.*?)Valor", txt_extraido, re.DOTALL | re.IGNORECASE):
            descricao_bruta = m.group(1).replace("\n", " ").strip()
 
-  if "OBS:" in descricao_bruta.upper():
-      partes = re.split(r"OBS:", descricao_bruta, flags=re.IGNORECASE)
-      descricao_limpa = partes[0].strip()
-      dados["obs"] = partes[1].strip()
-  else:
-      descricao_limpa = descricao_bruta
-
+  descricao_limpa, dados["obs"] = separar_obs(descricao_bruta)
   descricao_limpa = limpar_descricao_servico(descricao_limpa)
 
   # 5. Nome do Cliente (Tomador)
@@ -467,7 +475,8 @@ def extrair_dados_pdf_danfse(txt_extraido: str) -> dict:
       txt_extraido,
       re.DOTALL | flags,
   ):
-      descricao_bruta = limpar_descricao_servico(m.group(1))
+      descricao_bruta, dados["obs"] = separar_obs(m.group(1))
+      descricao_bruta = limpar_descricao_servico(descricao_bruta)
       if descricao_bruta:
           descricao_limpa = descricao_bruta
 

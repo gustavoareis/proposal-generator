@@ -935,7 +935,7 @@ def processar_notas():
           itens_lc,
           tot_lc,
           is_jw=False,
-      )
+      ) 
       propostas_docx.append(caminho_lc)
       print(
           f"  ✓ LC criada (+3.0%) - Data:"
